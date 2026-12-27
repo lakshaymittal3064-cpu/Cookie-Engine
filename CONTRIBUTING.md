@@ -68,3 +68,13 @@ computer paths in commits.
 Be respectful, constructive and transparent.
 
 Contributions are reviewed before inclusion in official releases.
+
+## Maintainer workflow
+
+Review and test all changes before committing.
+
+VS Code users can use Commit & Sync to synchronize
+reviewed changes with GitHub.
+
+Experimental engine improvements should be developed
+on separate branches and reviewed before merging into main.
