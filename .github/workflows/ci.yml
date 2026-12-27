@@ -1,0 +1,62 @@
+﻿name: Cookie Engine CI
+
+on:
+  push:
+    branches:
+      - main
+      - development
+  pull_request:
+    branches:
+      - main
+      - development
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  classical-tests:
+    name: Classical Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configure Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Display Python version
+        run: python --version
+
+      - name: Install engine dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Verify dependencies
+        run: python -m pip check
+
+      - name: Check Python syntax
+        run: python -m compileall -q .
+
+      - name: Run tactical regression tests
+        run: >
+          python -c "import subprocess, sys;
+          p = subprocess.run([sys.executable, '-m', 'test_tactics'],
+          capture_output=True, text=True);
+          print(p.stdout);
+          print(p.stderr, file=sys.stderr);
+          sys.exit(0 if p.returncode == 0 and
+          'ALL TACTICAL TESTS PASSED' in p.stdout and
+          'FAILED' not in p.stdout else 1)"
