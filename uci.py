@@ -46,7 +46,7 @@ def uci_loop():
 
         if command == "uci":
             print("id name Cookie Engine")
-            print("id author Lakshay Mittal")
+            print("id author Cookie Engine Contributors")
             print("uciok", flush=True)
 
         elif command == "isready":
