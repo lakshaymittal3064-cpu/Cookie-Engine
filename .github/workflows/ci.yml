@@ -60,3 +60,86 @@ jobs:
           sys.exit(0 if p.returncode == 0 and
           'ALL TACTICAL TESTS PASSED' in p.stdout and
           'FAILED' not in p.stdout else 1)"
+
+  neural-tests:
+    name: Neural Network Tests (CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configure Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install engine and NumPy dependencies
+        run: python -m pip install -r requirements.txt numpy
+
+      - name: Install CPU-only PyTorch
+        run: >
+          python -m pip install torch==2.11.0
+          --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Verify dependencies
+        run: python -m pip check
+
+      - name: Verify neural environment
+        run: |
+          python --version
+          python -c "import torch, numpy; print('PyTorch:', torch.__version__); print('NumPy:', numpy.__version__); print('CUDA:', torch.cuda.is_available()); assert torch.version.cuda is None"
+          python -m pip freeze
+
+      - name: Run neural correctness tests
+        shell: bash
+        run: |
+          python - <<'PY'
+          import subprocess
+          import sys
+
+          suites = [
+              (
+                  "neural_network.test_board_encoder",
+                  "ALL BOARD ENCODER TESTS PASSED"
+              ),
+              (
+                  "neural_network.test_model",
+                  "ALL NEURAL NETWORK TESTS PASSED"
+              ),
+              (
+                  "neural_network.test_training_utils",
+                  "ALL TRAINING UTILITY TESTS PASSED"
+              ),
+          ]
+
+          for module, expected in suites:
+              print(f"\nRunning {module}", flush=True)
+
+              result = subprocess.run(
+                  [sys.executable, "-m", module],
+                  capture_output=True,
+                  text=True
+              )
+
+              print(result.stdout)
+              print(result.stderr, file=sys.stderr)
+
+              if (
+                  result.returncode != 0
+                  or expected not in result.stdout
+                  or "FAILED" in result.stdout
+              ):
+                  sys.exit(f"Test suite failed: {module}")
+
+          print("ALL CI NEURAL TEST SUITES PASSED")
+          PY
