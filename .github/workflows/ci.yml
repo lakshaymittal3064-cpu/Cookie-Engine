@@ -47,6 +47,9 @@ jobs:
       - name: Verify dependencies
         run: python -m pip check
 
+      - name: Run version management tests
+        run: python -m unittest test_cookie_version -v
+
       - name: Check Python syntax
         run: python -m compileall -q .
 
