@@ -1,0 +1,129 @@
+{
+    "release": "v0.13.0",
+    "selected_model": "cookie_net_v1",
+    "default_engine_evaluator": "classical",
+    "model_version": 1,
+    "encoder_version": 1,
+    "teacher_version": "v0.11.1",
+    "cp_scale": 400.0,
+    "python_version": "3.14.7",
+    "torch_version": "2.11.0+cu128",
+    "cuda_runtime": "12.8",
+    "dataset": {
+        "training_positions": 8935,
+        "validation_positions": 1432,
+        "test_positions": 1248,
+        "report_sha256": "e541d28a1a029347f0828d9e3e3102dbc013e371c58c50566b4dd2adc4a58351",
+        "manifest_sha256": "8cda68a828b87c378aae1200483717bb0c81c705f42bd37e3d8a1bdb95ed8999",
+        "split_sha256": {
+            "train": "0e78e051a98b4ba99bd7c7a2bbe3fbc904ef44108a588d0e37f12f2c9e2b907b",
+            "validation": "f8eb0edb8ef92db4269490c7c9fb065dbd76b16895213757b1123f33976f89f6",
+            "test": "e68e9f3f377b4e781645601cce50766308cd163402d8899482d8ee32ef5af8da"
+        }
+    },
+    "models": {
+        "cookie_net_v1": {
+            "run": "cookie_net_v1",
+            "parameters": 332225,
+            "best_epoch": 35,
+            "completed_epochs": 50,
+            "optimizer_updates": 1750,
+            "depth_weighted": false,
+            "training_mse": 0.002989605301991105,
+            "validation_mse": 0.14806908868544594,
+            "validation_direction_accuracy_percent": 89.34426307678223,
+            "model_sha256": "18f1253bec3f928504c7883757e1a7cf6c8e7e8e9489f22d5eb17462d7a3bc9e",
+            "model_file": "cookie_net_v1/best_model.pt",
+            "test_metrics": {
+                "samples": 1248,
+                "mse": 0.21858753263950348,
+                "rmse": 0.46753345617132414,
+                "mae": 0.3177538812160492,
+                "zero_baseline_mse": 0.551969051361084,
+                "material_baseline_mse": 0.07756500691175461,
+                "direction_accuracy_percent": 83.94712209701538,
+                "direction_samples": 1059
+            },
+            "beats_material_baseline": false
+        },
+        "cookie_net_v1_weighted": {
+            "run": "cookie_net_v1_weighted",
+            "parameters": 332225,
+            "best_epoch": 29,
+            "completed_epochs": 44,
+            "optimizer_updates": 1540,
+            "depth_weighted": true,
+            "training_mse": 0.005897729657590389,
+            "validation_mse": 0.1510020474481849,
+            "validation_direction_accuracy_percent": 87.88706660270691,
+            "model_sha256": "1b0b8b546332026281fd62cc4107687279a14a768258301a1a07da53e59625b1",
+            "model_file": "cookie_net_v1_weighted/best_model.pt"
+        }
+    },
+    "files": {
+        "cookie_net_v1/best_model.pt": {
+            "bytes": 1333345,
+            "sha256": "18f1253bec3f928504c7883757e1a7cf6c8e7e8e9489f22d5eb17462d7a3bc9e"
+        },
+        "cookie_net_v1/config.json": {
+            "bytes": 788,
+            "sha256": "f0ae9aad55c01c3f6f5627913faae70560518dddb81f696d50c56dca12346bb2"
+        },
+        "cookie_net_v1/history.json": {
+            "bytes": 27428,
+            "sha256": "ec547469b44cc84210efc629a2afb6c0efacb70106292bdd39b876c08e625d87"
+        },
+        "cookie_net_v1/latest.pt": {
+            "bytes": 5348164,
+            "sha256": "c41c0891f96c25c4b208e695b957dddd27c04b473c6042021c6ed298a9e1a7ea"
+        },
+        "cookie_net_v1/summary.json": {
+            "bytes": 714,
+            "sha256": "da9b9c07ec318404a5c71242c92d2a8caa0fbeaaf4d668227f396b632bc54de6"
+        },
+        "cookie_net_v1/test_evaluation.json": {
+            "bytes": 7048,
+            "sha256": "d39133308985d171cec0bf511ddc2bb0c9f9e636429cf102b5af7477d1b2f559"
+        },
+        "cookie_net_v1/validation_analysis.json": {
+            "bytes": 6187,
+            "sha256": "c39e95818658096b8eb6af69e271a1d3114324d168ce8b1eebb99ce07ed366d4"
+        },
+        "cookie_net_v1_weighted/best_model.pt": {
+            "bytes": 1333345,
+            "sha256": "1b0b8b546332026281fd62cc4107687279a14a768258301a1a07da53e59625b1"
+        },
+        "cookie_net_v1_weighted/config.json": {
+            "bytes": 787,
+            "sha256": "32bb7c84ecc96e869571dbae437356144698cc60151486db11f6e2783bf65cb3"
+        },
+        "cookie_net_v1_weighted/history.json": {
+            "bytes": 24237,
+            "sha256": "f196a377f7b9c290deb8fb5190039e8f920a1f499d45ca7806bf746d30f38523"
+        },
+        "cookie_net_v1_weighted/latest.pt": {
+            "bytes": 5347332,
+            "sha256": "26d01006a04855e98fd812aef33b349a37bdfd16c6cda0b6a30ca44afbbf2b41"
+        },
+        "cookie_net_v1_weighted/summary.json": {
+            "bytes": 736,
+            "sha256": "837536680003ae26433d61d6246c8b9be282c0c2e8e75d114e3ccfe578358496"
+        },
+        "cookie_net_v1_weighted/validation_analysis.json": {
+            "bytes": 6204,
+            "sha256": "746bebe431efc9ec912180b82c473a5229b46b5a572b90cdbedc5d5d366eb0e1"
+        },
+        "dataset_manifest.json": {
+            "bytes": 13039,
+            "sha256": "8cda68a828b87c378aae1200483717bb0c81c705f42bd37e3d8a1bdb95ed8999"
+        },
+        "generation_report.json": {
+            "bytes": 13519,
+            "sha256": "e541d28a1a029347f0828d9e3e3102dbc013e371c58c50566b4dd2adc4a58351"
+        },
+        "requirements_neural.txt": {
+            "bytes": 232,
+            "sha256": "7193a33abe48665b0f0cf7d346556145e0a6613d7afb19cc6255925cda3901f5"
+        }
+    }
+}
