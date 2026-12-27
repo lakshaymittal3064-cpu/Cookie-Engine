@@ -551,15 +551,12 @@ if __name__ == "__main__":
         torch.device("cpu")
     )
 
-    if not torch.cuda.is_available():
-
-        raise RuntimeError(
-            "CUDA unavailable"
+    if torch.cuda.is_available():
+        test_learning_step(
+            torch.device("cuda")
         )
-
-    test_learning_step(
-        torch.device("cuda")
-    )
+    else:
+        print("CUDA synthetic learning test: SKIPPED (CUDA unavailable)")
 
     print("\nReal dataset training: NOT STARTED")
 
