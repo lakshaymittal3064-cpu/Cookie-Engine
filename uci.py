@@ -3,6 +3,7 @@ import threading
 import chess
 from iterative import iterative_deepening
 from time_management import allocate_time
+from cookie_version import ENGINE_NAME, VERSION_TAG
 
 
 
@@ -45,7 +46,7 @@ def uci_loop():
             break
 
         if command == "uci":
-            print("id name Cookie Engine")
+            print(f"id name {ENGINE_NAME} {VERSION_TAG}")
             print("id author Cookie Engine Contributors")
             print("uciok", flush=True)
 
