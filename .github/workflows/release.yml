@@ -2,6 +2,12 @@ name: Cookie Engine Release Builder
 
 on:
   workflow_dispatch:
+    inputs:
+      create_test_draft:
+        description: "Create a private test draft release"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -102,3 +108,36 @@ jobs:
           path: ${{ runner.temp }}/cookie-release/
           if-no-files-found: error
           retention-days: 7
+
+  publish-test-draft:
+    name: Create private test draft
+    needs: build-windows
+    if: ${{ inputs.create_test_draft && github.ref == 'refs/heads/main' && github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download verified build package
+        uses: actions/download-artifact@v8
+        with:
+          name: Cookie-Windows-x64-test
+          path: release-assets
+
+      - name: Verify package checksum
+        working-directory: release-assets
+        run: sha256sum --check SHA256SUMS.txt
+
+      - name: Create draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          TAG="test-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          gh release create "$TAG"             release-assets/Cookie-*-Windows-x64.zip             release-assets/SHA256SUMS.txt             --target "$GITHUB_SHA"             --title "Cookie Engine - Automated Test Build"             --notes "Private distribution test. Not approved for public release."             --draft             --prerelease             --latest=false
