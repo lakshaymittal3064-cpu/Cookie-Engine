@@ -1,0 +1,678 @@
+"""Cookie Manager graphical application."""
+
+import argparse
+import os
+import subprocess
+import sys
+import queue
+import threading
+import tkinter as tk
+
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from cookie_version import VERSION_TAG, RELEASE_CHANNEL
+from cookie_engine_info import identify_engine
+from cookie_settings import load_settings, save_settings, DEFAULT_SETTINGS
+
+
+BG = "#111827"
+PANEL = "#1F2937"
+PRIMARY = "#2563EB"
+TEXT = "#F9FAFB"
+MUTED = "#9CA3AF"
+GREEN = "#4ADE80"
+RED = "#F87171"
+
+
+def apply_theme(theme):
+    global BG, PANEL, PRIMARY, TEXT, MUTED, GREEN, RED
+
+    if theme == "system":
+        theme = "dark"
+
+        if sys.platform == "win32":
+            try:
+                import winreg
+
+                with winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER,
+                    r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+                ) as key:
+                    value, _ = winreg.QueryValueEx(
+                        key, "AppsUseLightTheme"
+                    )
+
+                theme = "light" if value else "dark"
+
+            except OSError:
+                pass
+
+        elif sys.platform == "darwin":
+            try:
+                result = subprocess.run(
+                    ["defaults", "read", "-g", "AppleInterfaceStyle"],
+                    capture_output=True,
+                    text=True,
+                    timeout=2
+                )
+
+                theme = (
+                    "dark" if result.stdout.strip() == "Dark"
+                    else "light"
+                )
+
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+    if theme == "light":
+        BG = "#F3F4F6"
+        PANEL = "#FFFFFF"
+        PRIMARY = "#BFDBFE"
+        TEXT = "#111827"
+        MUTED = "#4B5563"
+        GREEN = "#15803D"
+        RED = "#B91C1C"
+
+    else:
+        BG = "#111827"
+        PANEL = "#1F2937"
+        PRIMARY = "#2563EB"
+        TEXT = "#F9FAFB"
+        MUTED = "#9CA3AF"
+        GREEN = "#4ADE80"
+        RED = "#F87171"
+
+
+class CookieManager:
+
+    def __init__(self, root, engine_path, settings):
+        self.root = root
+        self.settings = settings
+        self.engine_path = Path(engine_path)
+        self.installed_version = None
+        self.detection_id = 0
+        self.results = queue.Queue()
+
+        root.title("Cookie Manager")
+        root.geometry("620x650")
+        root.minsize(540, 620)
+        root.configure(bg=BG)
+
+        self.container = tk.Frame(root, bg=BG)
+        self.container.pack(
+            fill="both", expand=True, padx=28, pady=18
+        )
+
+        self.build_interface()
+        self.refresh_status()
+        self.root.after(100, self.poll_results)
+
+    def label(self, parent, text, size=11,
+              color=TEXT, bold=False, bg=BG):
+
+        return tk.Label(
+            parent,
+            text=text,
+            font=("Segoe UI", size, "bold" if bold else "normal"),
+            fg=color,
+            bg=bg,
+            anchor="w"
+        )
+
+    def button(self, text, command=None,
+               color=PANEL, enabled=True):
+
+        widget = tk.Button(
+            self.container,
+            text=text,
+            command=command,
+            font=("Segoe UI", 11, "bold"),
+            bg=color,
+            fg=TEXT,
+            activebackground=PRIMARY,
+            activeforeground=TEXT,
+            disabledforeground=MUTED,
+            relief="flat",
+            borderwidth=0,
+            pady=7,
+            state="normal" if enabled else "disabled"
+        )
+
+        widget.pack(fill="x", pady=4)
+        return widget
+
+    def build_interface(self):
+
+        self.label(
+            self.container, "Cookie Manager", 26, bold=True
+        ).pack(fill="x")
+
+        self.label(
+            self.container,
+            "Open-source chess intelligence",
+            color=MUTED
+        ).pack(fill="x", pady=(0, 20))
+
+        panel = tk.Frame(self.container, bg=PANEL)
+        panel.pack(fill="x", pady=(0, 15))
+
+        self.label(
+            panel, "MANAGER VERSION", 10,
+            color=MUTED, bg=PANEL
+        ).pack(fill="x", padx=16, pady=(14, 0))
+
+        self.label(
+            panel, VERSION_TAG, 24,
+            bold=True, bg=PANEL
+        ).pack(fill="x", padx=16)
+
+        self.status = self.label(
+            panel, "", 11, bg=PANEL
+        )
+        self.status.pack(fill="x", padx=16, pady=4)
+
+        self.channel_label = self.label(
+            panel,
+            f"Preferred channel: {self.settings['release_channel'].title()}",
+            color=MUTED, bg=PANEL
+        )
+        self.channel_label.pack(fill="x", padx=16)
+
+        self.path_label = self.label(
+            panel, "", 9, color=MUTED, bg=PANEL
+        )
+        self.path_label.configure(
+            wraplength=460, justify="left"
+        )
+        self.path_label.pack(
+            fill="x", padx=16, pady=(4, 14)
+        )
+
+        self.button(
+            "Check for Updates - Coming Soon",
+            color=PRIMARY,
+            enabled=False
+        )
+
+        self.button(
+            "Select Engine",
+            self.select_engine
+        )
+
+        self.open_button = self.button(
+            "Open Engine Folder",
+            self.open_engine_folder
+        )
+
+        self.button(
+            "Settings",
+            self.open_settings
+        )
+
+        self.button(
+            "Exit Cookie Manager",
+            self.root.destroy
+        )
+
+        self.label(
+            self.container,
+            "COOKIE ENGINE | COMMUNITY POWERED",
+            9,
+            color=MUTED
+        ).pack(pady=(15, 0))
+
+    def refresh_status(self):
+
+        self.detection_id += 1
+        detection_id = self.detection_id
+        self.installed_version = None
+
+        found = self.engine_path.is_file()
+
+        self.path_label.configure(
+            text=str(self.engine_path)
+        )
+
+        self.open_button.configure(
+            state="normal" if found else "disabled"
+        )
+
+        if not found:
+            self.status.configure(
+                text="Engine file not found",
+                fg=RED
+            )
+            return
+
+        self.status.configure(
+            text="Detecting engine version...",
+            fg=MUTED
+        )
+
+        threading.Thread(
+            target=self.detect_version,
+            args=(self.engine_path, detection_id),
+            daemon=True
+        ).start()
+
+    def detect_version(self, path, detection_id):
+
+        try:
+            version = identify_engine(path)
+            self.results.put((detection_id, version, None))
+
+        except Exception as exc:
+            self.results.put((detection_id, None, str(exc)))
+
+    def poll_results(self):
+
+        while True:
+            try:
+                detection_id, version, error = self.results.get_nowait()
+            except queue.Empty:
+                break
+
+            if detection_id != self.detection_id:
+                continue
+
+            if error is not None:
+                self.installed_version = None
+
+                self.status.configure(
+                    text="Engine version could not be detected",
+                    fg=RED
+                )
+
+            else:
+                self.installed_version = version
+
+                self.status.configure(
+                    text=f"Installed engine: {version}",
+                    fg=GREEN
+                )
+
+        self.root.after(100, self.poll_results)
+
+    def select_engine(self):
+
+        selected = filedialog.askopenfilename(
+            title="Select Cookie Engine",
+            initialdir=str(self.engine_path.parent),
+            filetypes=[
+                ("All files", "*"),
+                ("Windows executable", "*.exe")
+            ]
+        )
+
+        if selected:
+            trusted = messagebox.askyesno(
+                "Confirm trusted engine",
+                "Version detection will execute the selected file. "
+                "Only continue if you trust this Cookie executable."
+            )
+
+            if trusted:
+                updated = self.settings.copy()
+                updated["engine_path"] = str(Path(selected).resolve())
+
+                if self.persist_settings(updated):
+                    self.engine_path = Path(selected).resolve()
+                    self.refresh_status()
+
+    def persist_settings(self, updated):
+
+        try:
+            save_settings(updated)
+        except OSError as exc:
+            messagebox.showerror(
+                "Settings error", str(exc),
+                parent=self.root
+            )
+            return False
+
+        self.settings = updated
+        return True
+
+    def open_settings(self):
+
+        window = tk.Toplevel(self.root)
+        window.title("Cookie Manager - Advanced Settings")
+        window.configure(bg=BG)
+        window.minsize(500, 420)
+        window.transient(self.root)
+
+        outer = tk.Frame(window, bg=BG)
+        outer.pack(fill="both", expand=True, padx=20, pady=16)
+
+        self.label(
+            outer, "Cookie Manager Settings",
+            20, bold=True
+        ).pack(anchor="w", pady=(0, 12))
+
+        notebook = ttk.Notebook(outer)
+        notebook.pack(fill="both", expand=True)
+
+        updates = tk.Frame(notebook, bg=BG, padx=14, pady=12)
+        installation = tk.Frame(notebook, bg=BG, padx=14, pady=12)
+        appearance = tk.Frame(notebook, bg=BG, padx=14, pady=12)
+
+        notebook.add(updates, text="Updates")
+        notebook.add(installation, text="Release & Installation")
+        notebook.add(appearance, text="Appearance")
+
+        mode = tk.StringVar(value=self.settings["update_mode"])
+        channel = tk.StringVar(value=self.settings["release_channel"])
+        theme = tk.StringVar(value=self.settings["theme"])
+
+        automatic = tk.BooleanVar(
+            value=self.settings["auto_check_updates"]
+        )
+        popup = tk.BooleanVar(
+            value=self.settings["show_update_popup"]
+        )
+        backup = tk.BooleanVar(
+            value=self.settings["keep_previous_version"]
+        )
+        models = tk.BooleanVar(
+            value=self.settings["auto_update_models"]
+        )
+
+        durations = {
+            "1 hour": 1,
+            "12 hours": 12,
+            "24 hours": 24,
+            "3 days": 72,
+            "7 days": 168
+        }
+
+        duration_names = {
+            value: name for name, value in durations.items()
+        }
+
+        reminder = tk.StringVar(
+            value=duration_names[self.settings["reminder_hours"]]
+        )
+
+        def heading(parent, text):
+            self.label(
+                parent, text, 12, bold=True
+            ).pack(anchor="w", pady=(10, 5))
+
+        def note(parent, text):
+            widget = self.label(
+                parent, text, 10, color=MUTED
+            )
+            widget.configure(wraplength=440, justify="left")
+            widget.pack(anchor="w", pady=6)
+
+        def radio(parent, text, variable, value, command=None):
+            tk.Radiobutton(
+                parent,
+                text=text,
+                variable=variable,
+                value=value,
+                command=command,
+                bg=BG,
+                fg=TEXT,
+                selectcolor=PANEL,
+                activebackground=BG,
+                activeforeground=TEXT
+            ).pack(anchor="w", pady=2)
+
+        def checkbox(parent, text, variable):
+            widget = tk.Checkbutton(
+                parent,
+                text=text,
+                variable=variable,
+                bg=BG,
+                fg=TEXT,
+                selectcolor=PANEL,
+                activebackground=BG,
+                activeforeground=TEXT
+            )
+            widget.pack(anchor="w", pady=3)
+            return widget
+
+        def sync_mode():
+            manual = mode.get() == "manual"
+
+            if manual:
+                automatic.set(False)
+
+            startup_check.configure(
+                state="disabled" if manual else "normal"
+            )
+
+        heading(updates, "Update behavior")
+
+        for value, text in (
+            ("notify", "Notify before downloading"),
+            ("download", "Auto-download, ask before installing"),
+            ("install", "Automatically install when idle"),
+            ("manual", "Manual updates only")
+        ):
+            radio(updates, text, mode, value, sync_mode)
+
+        heading(updates, "Notifications")
+
+        startup_check = checkbox(
+            updates, "Check for updates on startup", automatic
+        )
+
+        checkbox(updates, "Show update popups", popup)
+
+        heading(updates, "Remind Me Later")
+
+        ttk.Combobox(
+            updates,
+            textvariable=reminder,
+            values=list(durations),
+            state="readonly"
+        ).pack(fill="x")
+
+        note(updates, "Online update actions are not active in this development build.")
+
+        heading(installation, "Preferred release channel")
+
+        for value, text in (
+            ("stable", "Stable - tested releases"),
+            ("beta", "Beta - early access"),
+            ("experimental", "Experimental - may be unstable")
+        ):
+            radio(installation, text, channel, value)
+
+        note(
+            installation,
+            "Beta and experimental release support will be added later."
+        )
+
+        heading(installation, "Installation preferences")
+
+        checkbox(
+            installation,
+            "Keep previous version after successful updates",
+            backup
+        )
+
+        checkbox(
+            installation,
+            "Automatically update compatible neural models",
+            models
+        )
+
+        note(
+            installation,
+            "Security verification and recovery after failed updates "
+            "will always be mandatory."
+        )
+
+        heading(appearance, "Application theme")
+
+        for value, text in (
+            ("dark", "Dark"),
+            ("light", "Light"),
+            ("system", "Follow system appearance")
+        ):
+            radio(appearance, text, theme, value)
+
+        note(
+            appearance,
+            "Theme changes apply when Cookie Manager restarts. "
+            "System mode follows Windows or macOS; "
+            "Linux currently uses the dark fallback."
+        )
+
+        def restore_defaults():
+            mode.set(DEFAULT_SETTINGS["update_mode"])
+            channel.set(DEFAULT_SETTINGS["release_channel"])
+            theme.set(DEFAULT_SETTINGS["theme"])
+            automatic.set(DEFAULT_SETTINGS["auto_check_updates"])
+            popup.set(DEFAULT_SETTINGS["show_update_popup"])
+            backup.set(DEFAULT_SETTINGS["keep_previous_version"])
+            models.set(DEFAULT_SETTINGS["auto_update_models"])
+            reminder.set(duration_names[DEFAULT_SETTINGS["reminder_hours"]])
+            sync_mode()
+
+        def save():
+
+            if (
+                mode.get() == "install"
+                and self.settings["update_mode"] != "install"
+            ):
+                confirmed = messagebox.askyesno(
+                    "Enable automatic installation?",
+                    "Allow future verified updates to install automatically "
+                    "when the engine is idle? You can disable this at any time.",
+                    parent=window
+                )
+
+                if not confirmed:
+                    return
+
+            updated = self.settings.copy()
+            updated.update({
+                "update_mode": mode.get(),
+                "release_channel": channel.get(),
+                "theme": theme.get(),
+                "auto_check_updates": automatic.get(),
+                "show_update_popup": popup.get(),
+                "keep_previous_version": backup.get(),
+                "auto_update_models": models.get(),
+                "reminder_hours": durations[reminder.get()]
+            })
+
+            theme_changed = (
+                updated["theme"] != self.settings["theme"]
+            )
+
+            if self.persist_settings(updated):
+
+                self.channel_label.configure(
+                    text=f"Preferred channel: {channel.get().title()}"
+                )
+
+                window.destroy()
+
+                if theme_changed:
+                    messagebox.showinfo(
+                        "Theme updated",
+                        "Restart Cookie Manager to apply your new theme.",
+                        parent=self.root
+                    )
+
+        buttons = tk.Frame(outer, bg=BG)
+        buttons.pack(fill="x", pady=(14, 0))
+
+        for text, command, color in (
+            ("Save Preferences", save, PRIMARY),
+            ("Restore Defaults", restore_defaults, PANEL),
+            ("Cancel", window.destroy, PANEL)
+        ):
+            tk.Button(
+                buttons,
+                text=text,
+                command=command,
+                bg=color,
+                fg=TEXT,
+                relief="flat",
+                padx=8,
+                pady=8
+            ).pack(side="left", expand=True, fill="x", padx=3)
+
+        sync_mode()
+        window.grab_set()
+
+    def open_engine_folder(self):
+
+        folder = str(self.engine_path.parent)
+
+        try:
+            if sys.platform == "win32":
+                os.startfile(folder)
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", folder])
+            else:
+                subprocess.Popen(["xdg-open", folder])
+
+        except OSError as exc:
+            messagebox.showerror(
+                "Cookie Manager", str(exc)
+            )
+
+
+def default_engine_path():
+
+    if getattr(sys, "frozen", False):
+        directory = Path(sys.executable).resolve().parent
+    else:
+        directory = Path(__file__).resolve().parent
+
+    filename = "Cookie.exe" if sys.platform == "win32" else "Cookie"
+
+    return directory / filename
+
+
+def main():
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--engine",
+        default=None
+    )
+
+    args = parser.parse_args()
+
+    root = tk.Tk()
+
+    try:
+        settings = load_settings()
+    except OSError as exc:
+        settings = DEFAULT_SETTINGS.copy()
+        messagebox.showwarning(
+            "Settings error", str(exc), parent=root
+        )
+
+    apply_theme(settings["theme"])
+
+    engine = args.engine or str(default_engine_path())
+
+    if args.engine is None and settings["engine_path"]:
+        saved_path = Path(settings["engine_path"])
+
+        if saved_path.is_file():
+            if saved_path.resolve() == default_engine_path().resolve():
+                engine = str(saved_path)
+            elif messagebox.askyesno(
+                "Confirm trusted engine",
+                "Run the previously selected Cookie executable?",
+                parent=root
+            ):
+                engine = str(saved_path)
+
+    CookieManager(root, engine, settings)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
