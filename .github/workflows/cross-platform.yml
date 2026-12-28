@@ -1,0 +1,142 @@
+name: Cookie Cross-Platform Builder
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux-x64
+            runner: ubuntu-22.04
+            architecture: x64
+            machine: x86_64
+
+          - platform: macOS-Intel-x64
+            runner: macos-15-intel
+            architecture: x64
+            machine: x86_64
+
+          - platform: macOS-AppleSilicon-arm64
+            runner: macos-15
+            architecture: arm64
+            machine: arm64
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          architecture: ${{ matrix.architecture }}
+
+      - name: Verify architecture
+        env:
+          EXPECTED_MACHINE: ${{ matrix.machine }}
+        run: |
+          python -c "import platform, os; print(platform.platform()); assert platform.machine() == os.environ['EXPECTED_MACHINE']"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller==6.22.3
+          python -m pip check
+
+      - name: Run version tests
+        run: python -m unittest test_cookie_version -v
+
+      - name: Run tactical tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m test_tactics | tee tactics.txt
+          grep -q "ALL TACTICAL TESTS PASSED" tactics.txt
+          if grep -q "FAILED" tactics.txt; then
+            exit 1
+          fi
+
+      - name: Build executable
+        shell: bash
+        run: |
+          python -m PyInstaller \
+            --name Cookie \
+            --onefile \
+            --console \
+            --clean \
+            --noupx \
+            --distpath "$RUNNER_TEMP/cookie-dist" \
+            --workpath "$RUNNER_TEMP/cookie-work" \
+            --specpath "$RUNNER_TEMP" \
+            uci.py
+
+      - name: Verify executable architecture
+        run: file "$RUNNER_TEMP/cookie-dist/Cookie"
+
+      - name: Test packaged executable
+        run: |
+          python test_packaged_engine.py "$RUNNER_TEMP/cookie-dist/Cookie"
+
+      - name: Create release package
+        shell: bash
+        env:
+          COOKIE_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+
+          VERSION=$(python -c "from cookie_version import VERSION_TAG; print(VERSION_TAG)")
+
+          STAGE="$RUNNER_TEMP/cookie-package"
+          RELEASE="$RUNNER_TEMP/cookie-release"
+
+          mkdir -p "$STAGE" "$RELEASE"
+
+          cp "$RUNNER_TEMP/cookie-dist/Cookie" "$STAGE/"
+          cp LICENSE README.md "$STAGE/"
+
+          chmod 755 "$STAGE/Cookie"
+
+          NAME="Cookie-$VERSION-$COOKIE_PLATFORM.tar.gz"
+
+          tar -czf "$RELEASE/$NAME" -C "$STAGE" .
+
+          cd "$RELEASE"
+
+          shasum -a 256 "$NAME" > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
+
+          ls -lh
+
+      - name: Test extracted release
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$RUNNER_TEMP/cookie-extracted"
+
+          tar -xzf "$RUNNER_TEMP"/cookie-release/*.tar.gz \
+            -C "$RUNNER_TEMP/cookie-extracted"
+
+          python test_packaged_engine.py \
+            "$RUNNER_TEMP/cookie-extracted/Cookie"
+
+      - name: Upload test package
+        uses: actions/upload-artifact@v7
+        with:
+          name: Cookie-${{ matrix.platform }}-test
+          path: ${{ runner.temp }}/cookie-release/
+          if-no-files-found: error
+          retention-days: 7
