@@ -1,0 +1,143 @@
+name: Cookie Engine Release Builder
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_test_draft:
+        description: "Create a private test draft release"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          architecture: x64
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller==6.22.3
+          python -m pip check
+
+      - name: Run version tests
+        run: python -m unittest test_cookie_version -v
+
+      - name: Run tactical tests
+        shell: pwsh
+        run: |
+          $output = python -m test_tactics
+          $code = $LASTEXITCODE
+          $output
+          $text = $output -join "`n"
+
+          if ($code -ne 0 -or
+              $text -notmatch "ALL TACTICAL TESTS PASSED" -or
+              $text -match "FAILED") {
+              throw "Tactical tests failed."
+          }
+
+      - name: Build standalone executable
+        run: >
+          python -m PyInstaller
+          --name Cookie
+          --onefile
+          --console
+          --clean
+          --noupx
+          --distpath "${{ runner.temp }}/cookie-dist"
+          --workpath "${{ runner.temp }}/cookie-work"
+          --specpath "${{ runner.temp }}"
+          uci.py
+
+      - name: Test packaged executable
+        run: >
+          python test_packaged_engine.py
+          "${{ runner.temp }}/cookie-dist/Cookie.exe"
+
+      - name: Create release test package
+        shell: pwsh
+        run: |
+          $version = python -c "from cookie_version import VERSION_TAG; print(VERSION_TAG)"
+          if ($LASTEXITCODE -ne 0) {
+              throw "Version lookup failed."
+          }
+
+          $stage = Join-Path $env:RUNNER_TEMP "cookie-package"
+          $release = Join-Path $env:RUNNER_TEMP "cookie-release"
+
+          New-Item -ItemType Directory -Force -Path $stage, $release | Out-Null
+
+          Copy-Item "$env:RUNNER_TEMP/cookie-dist/Cookie.exe" $stage
+          Copy-Item LICENSE $stage
+          Copy-Item README.md $stage
+
+          $name = "Cookie-$version-Windows-x64.zip"
+          $zip = Join-Path $release $name
+
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip
+
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+
+          "$hash  $name" | Set-Content -Encoding ascii "$release/SHA256SUMS.txt"
+
+          Get-ChildItem $release
+          Get-Content "$release/SHA256SUMS.txt"
+
+      - name: Upload downloadable test package
+        uses: actions/upload-artifact@v7
+        with:
+          name: Cookie-Windows-x64-test
+          path: ${{ runner.temp }}/cookie-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-test-draft:
+    name: Create private test draft
+    needs: build-windows
+    if: ${{ inputs.create_test_draft && github.ref == 'refs/heads/main' && github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download verified build package
+        uses: actions/download-artifact@v8
+        with:
+          name: Cookie-Windows-x64-test
+          path: release-assets
+
+      - name: Verify package checksum
+        working-directory: release-assets
+        run: sha256sum --check SHA256SUMS.txt
+
+      - name: Create draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          TAG="test-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          gh release create "$TAG"             release-assets/Cookie-*-Windows-x64.zip             release-assets/SHA256SUMS.txt             --target "$GITHUB_SHA"             --title "Cookie Engine - Automated Test Build"             --notes "Private distribution test. Not approved for public release."             --draft             --prerelease             --latest=false
