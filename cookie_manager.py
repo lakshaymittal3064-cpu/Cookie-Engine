@@ -13,6 +13,8 @@ from tkinter import filedialog, messagebox, ttk
 
 from cookie_version import VERSION_TAG, RELEASE_CHANNEL
 from cookie_engine_info import identify_engine
+from cookie_updater import check_for_updates, UpdateError
+from cookie_reminders import reminder_active, postpone_update
 from cookie_settings import load_settings, save_settings, DEFAULT_SETTINGS
 
 
@@ -93,6 +95,10 @@ class CookieManager:
         self.installed_version = None
         self.detection_id = 0
         self.results = queue.Queue()
+        self.update_results = queue.Queue()
+        self.update_busy = False
+        self.available_update = None
+        self.startup_check_attempted = False
 
         root.title("Cookie Manager")
         root.geometry("620x650")
@@ -107,6 +113,7 @@ class CookieManager:
         self.build_interface()
         self.refresh_status()
         self.root.after(100, self.poll_results)
+        self.root.after(100, self.poll_update_results)
 
     def label(self, parent, text, size=11,
               color=TEXT, bold=False, bg=BG):
@@ -189,8 +196,9 @@ class CookieManager:
             fill="x", padx=16, pady=(4, 14)
         )
 
-        self.button(
-            "Check for Updates - Coming Soon",
+        self.update_button = self.button(
+            "Check for Updates",
+            self.start_update_check,
             color=PRIMARY,
             enabled=False
         )
@@ -227,6 +235,8 @@ class CookieManager:
         self.detection_id += 1
         detection_id = self.detection_id
         self.installed_version = None
+        self.available_update = None
+        self.refresh_update_button()
 
         found = self.engine_path.is_file()
 
@@ -292,7 +302,343 @@ class CookieManager:
                     fg=GREEN
                 )
 
+        self.refresh_update_button()
+        self.maybe_startup_check()
         self.root.after(100, self.poll_results)
+
+    def refresh_update_button(self):
+
+        if self.available_update is not None:
+
+            if (
+                self.available_update["channel"]
+                != self.settings["release_channel"]
+                or self.available_update["installed"]
+                != self.installed_version
+            ):
+                self.available_update = None
+
+        enabled = (
+            self.installed_version is not None
+            and not self.update_busy
+        )
+
+        color = PRIMARY
+        foreground = TEXT
+
+        if self.update_busy:
+
+            title = "Checking for Updates..."
+
+        elif self.available_update is not None:
+
+            title = (
+                "Update Available - "
+                + self.available_update["latest"]
+            )
+
+            color = "#166534"
+            foreground = "#FFFFFF"
+
+        else:
+
+            title = "Check for Updates"
+
+        self.update_button.configure(
+            state="normal" if enabled else "disabled",
+            text=title,
+            bg=color,
+            fg=foreground,
+            activebackground=color,
+            activeforeground=foreground
+        )
+
+    def automatic_checks_allowed(self):
+
+        return (
+            self.settings["auto_check_updates"]
+            and self.settings["update_mode"] != "manual"
+        )
+
+    def maybe_startup_check(self):
+
+        if self.startup_check_attempted:
+            return
+
+        if self.installed_version is None:
+            return
+
+        self.startup_check_attempted = True
+
+        if self.automatic_checks_allowed():
+            self.start_update_check(manual=False)
+
+    def start_update_check(self, manual=True):
+
+        if self.update_busy or self.installed_version is None:
+            return
+
+        self.refresh_update_button()
+
+        if manual and self.available_update is not None:
+
+            self.show_update_dialog(self.available_update)
+
+            return
+
+        if not manual and not self.automatic_checks_allowed():
+            return
+
+        self.update_busy = True
+        self.available_update = None
+        self.refresh_update_button()
+
+        threading.Thread(
+            target=self.update_worker,
+            args=(
+                self.installed_version,
+                self.settings["release_channel"],
+                self.detection_id,
+                manual
+            ),
+            daemon=True
+        ).start()
+
+    def update_worker(self, installed, channel,
+                      detection_id, manual):
+
+        try:
+
+            result = check_for_updates(installed, channel)
+            error = None
+
+        except UpdateError as exc:
+
+            result = None
+            error = str(exc)
+
+        except Exception:
+
+            result = None
+            error = "Unexpected update checker error."
+
+        self.update_results.put(
+            (detection_id, channel, manual, result, error)
+        )
+
+    def poll_update_results(self):
+
+        try:
+
+            detection_id, channel, manual, result, error = (
+                self.update_results.get_nowait()
+            )
+
+        except queue.Empty:
+
+            pass
+
+        else:
+
+            self.update_busy = False
+
+            current = (
+                detection_id == self.detection_id
+                and channel == self.settings["release_channel"]
+                and (manual or self.automatic_checks_allowed())
+            )
+
+            if current:
+
+                if error is not None:
+
+                    if manual:
+
+                        messagebox.showwarning(
+                            "Update Check",
+                            error + "\n\nYou can continue using Cookie.",
+                            parent=self.root
+                        )
+
+                elif result["status"] == "update_available":
+
+                    self.available_update = dict(
+                        result, channel=channel
+                    )
+
+                    self.refresh_update_button()
+
+                    show_popup = manual or (
+                        self.settings["show_update_popup"]
+                        and not reminder_active(
+                            self.settings,
+                            result["latest"]
+                        )
+                    )
+
+                    if (
+                        show_popup
+                        and self.root.grab_current() is None
+                    ):
+                        self.show_update_dialog(
+                            self.available_update
+                        )
+
+                elif manual:
+
+                    messagebox.showinfo(
+                        "Cookie Manager",
+                        "No newer compatible release is available.",
+                        parent=self.root
+                    )
+
+            self.refresh_update_button()
+
+        self.root.after(100, self.poll_update_results)
+
+    def show_update_dialog(self, result):
+
+        if self.root.grab_current() is not None:
+            return
+
+        window = tk.Toplevel(self.root)
+
+        window.title("Cookie Manager - Update Available")
+        window.configure(bg=BG)
+        window.minsize(460, 420)
+        window.resizable(False, False)
+        window.transient(self.root)
+
+        frame = tk.Frame(window, bg=BG)
+        frame.pack(fill="both", expand=True, padx=24, pady=20)
+
+        self.label(
+            frame,
+            "Update Available!",
+            22,
+            color=GREEN,
+            bold=True
+        ).pack(anchor="w", pady=(0, 10))
+
+        self.label(
+            frame,
+            "A new version of Cookie is available.",
+            11,
+            color=MUTED
+        ).pack(anchor="w", pady=(0, 15))
+
+        panel = tk.Frame(frame, bg=PANEL)
+
+        panel.pack(fill="x", pady=(0, 12))
+
+        for name, value in (
+            ("Installed version", result["installed"]),
+            ("Latest version", result["latest"])
+        ):
+
+            row = tk.Frame(panel, bg=PANEL)
+
+            row.pack(fill="x", padx=14, pady=8)
+
+            self.label(
+                row,
+                name,
+                bg=PANEL
+            ).pack(side="left")
+
+            self.label(
+                row,
+                value,
+                color=GREEN,
+                bold=True,
+                bg=PANEL
+            ).pack(side="right")
+
+        package = self.label(
+            frame,
+            result["package"]["name"],
+            10,
+            color=MUTED
+        )
+
+        package.configure(wraplength=410)
+
+        package.pack(anchor="w", pady=5)
+
+        size = result["package"]["size"] / (1024 * 1024)
+
+        self.label(
+            frame,
+            f"Download size: {size:.2f} MiB",
+            10,
+            color=MUTED
+        ).pack(anchor="w", pady=5)
+
+        def remind():
+
+            updated = postpone_update(
+                self.settings,
+                result["latest"]
+            )
+
+            if self.persist_settings(updated):
+
+                window.destroy()
+
+                self.refresh_update_button()
+
+        tk.Button(
+            frame,
+            text="Download & Update",
+            bg=PRIMARY,
+            fg=TEXT,
+            state="disabled",
+            relief="flat",
+            pady=10
+        ).pack(fill="x", pady=(15, 5))
+
+        tk.Button(
+            frame,
+            text="Remind Me Later",
+            command=remind,
+            bg=PANEL,
+            fg=TEXT,
+            relief="flat",
+            pady=10
+        ).pack(fill="x", pady=5)
+
+        tk.Button(
+            frame,
+            text="Close",
+            command=window.destroy,
+            bg=PANEL,
+            fg=TEXT,
+            relief="flat",
+            pady=8
+        ).pack(fill="x", pady=5)
+
+        hours = self.settings["reminder_hours"]
+
+        self.label(
+            frame,
+            f"Reminder duration: {hours} hour(s)",
+            10,
+            color=MUTED
+        ).pack(anchor="w", pady=(8, 2))
+
+        note = self.label(
+            frame,
+            "Secure installation support is coming soon.",
+            10,
+            color=MUTED
+        )
+
+        note.configure(wraplength=410)
+        note.pack(anchor="w")
+
+        window.protocol("WM_DELETE_WINDOW", window.destroy)
+
+        window.grab_set()
 
     def select_engine(self):
 
@@ -332,6 +678,7 @@ class CookieManager:
             return False
 
         self.settings = updated
+        self.refresh_update_button()
         return True
 
     def open_settings(self):

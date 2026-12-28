@@ -48,7 +48,7 @@ jobs:
         run: python -m pip check
 
       - name: Run version management tests
-        run: python -m unittest test_cookie_version test_cookie_settings -v
+        run: python -m unittest test_cookie_version test_cookie_settings test_cookie_updater test_cookie_reminders -v
 
       - name: Check Python syntax
         run: python -m compileall -q .
