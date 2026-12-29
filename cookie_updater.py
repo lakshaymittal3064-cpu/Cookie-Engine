@@ -77,6 +77,7 @@ def fetch_latest_release():
             return json.loads(payload)
 
     except HTTPError as exc:
+        exc.close()
 
         if exc.code == 404:
             raise UpdateError(

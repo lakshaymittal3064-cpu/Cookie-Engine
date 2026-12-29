@@ -97,6 +97,16 @@ class CookieManager:
         self.results = queue.Queue()
         self.update_results = queue.Queue()
         self.update_busy = False
+        self.download_job = None
+        self.download_dialog = None
+        self.installation_context = None
+        self.auto_download_context = None
+        self.auto_verified = None
+
+        from cookie_update_cache import VerifiedUpdateCache
+
+        self.update_cache = VerifiedUpdateCache()
+
         self.available_update = None
         self.startup_check_attempted = False
 
@@ -114,6 +124,11 @@ class CookieManager:
         self.refresh_status()
         self.root.after(100, self.poll_results)
         self.root.after(100, self.poll_update_results)
+
+        self.root.protocol(
+            "WM_DELETE_WINDOW",
+            self.request_manager_close
+        )
 
     def label(self, parent, text, size=11,
               color=TEXT, bold=False, bg=BG):
@@ -220,7 +235,7 @@ class CookieManager:
 
         self.button(
             "Exit Cookie Manager",
-            self.root.destroy
+            self.request_manager_close
         )
 
         self.label(
@@ -308,6 +323,37 @@ class CookieManager:
 
     def refresh_update_button(self):
 
+        if (
+            self.auto_download_context is not None
+            and self.download_job is not None
+        ):
+
+            snapshot = self.download_job.snapshot()
+
+            percent = (
+                int(snapshot.downloaded * 100 / snapshot.total)
+                if snapshot.total else 0
+            )
+
+            title = (
+                "Cancelling automatic download..."
+                if snapshot.cancellation_requested
+                else f"Cancel Auto Download ({percent}%)"
+            )
+
+            self.update_button.configure(
+                state=(
+                    "disabled"
+                    if snapshot.cancellation_requested
+                    else "normal"
+                ),
+                text=title,
+                bg=PRIMARY,
+                fg=TEXT
+            )
+
+            return
+
         if self.available_update is not None:
 
             if (
@@ -321,19 +367,28 @@ class CookieManager:
         enabled = (
             self.installed_version is not None
             and not self.update_busy
+            and self.download_job is None
         )
 
         color = PRIMARY
         foreground = TEXT
 
-        if self.update_busy:
+        if self.download_job is not None:
+
+            title = "Verifying Download..."
+
+        elif self.update_busy:
 
             title = "Checking for Updates..."
 
         elif self.available_update is not None:
 
             title = (
-                "Update Available - "
+                (
+                    "Update Ready - "
+                    if self.auto_verified == self.available_update
+                    else "Update Available - "
+                )
                 + self.available_update["latest"]
             )
 
@@ -375,7 +430,21 @@ class CookieManager:
 
     def start_update_check(self, manual=True):
 
-        if self.update_busy or self.installed_version is None:
+        if self.auto_download_context is not None:
+
+            if manual and self.download_job is not None:
+
+                self.download_job.cancel()
+
+                self.refresh_update_button()
+
+            return
+
+        if (
+            self.update_busy
+            or self.download_job is not None
+            or self.installed_version is None
+        ):
             return
 
         self.refresh_update_button()
@@ -425,6 +494,153 @@ class CookieManager:
         self.update_results.put(
             (detection_id, channel, manual, result, error)
         )
+
+    def start_automatic_download(self, result, show_popup):
+
+        from cookie_update_cache import automatic_download_allowed
+
+        from cookie_update_job import UpdateJob
+
+        if (
+            not automatic_download_allowed(self.settings)
+            or self.download_job is not None
+            or result.get("channel") != "stable"
+        ):
+
+            return False
+
+        def work(progress, cancelled):
+
+            return self.update_cache.prefetch_official(
+                result["installed"],
+                result["latest"],
+                progress,
+                cancelled
+            )
+
+        job = UpdateJob(work)
+
+        try:
+
+            job.start()
+
+        except Exception:
+
+            return False
+
+        self.auto_verified = None
+        self.download_job = job
+        self.auto_download_context = (
+            dict(result), show_popup
+        )
+
+        self.refresh_update_button()
+
+        self.root.after(
+            100, self.poll_automatic_download
+        )
+
+        return True
+
+    def poll_automatic_download(self):
+
+        from cookie_update_cache import automatic_download_allowed
+
+        job = self.download_job
+
+        if job is None or self.auto_download_context is None:
+            return
+
+        result, show_popup = self.auto_download_context
+
+        current = (
+            result == self.available_update
+            and result["installed"] == self.installed_version
+            and automatic_download_allowed(self.settings)
+        )
+
+        if not current:
+
+            job.cancel()
+
+        if not job.wait(0):
+
+            self.refresh_update_button()
+
+            self.root.after(
+                100, self.poll_automatic_download
+            )
+
+            return
+
+        snapshot = job.snapshot()
+
+        self.download_job = None
+        self.auto_download_context = None
+
+        if snapshot.status == "success" and current:
+
+            verified = job.result()
+
+            if (
+                isinstance(verified, dict)
+                and verified.get("verified") is True
+                and verified.get("version") == result["latest"]
+            ):
+
+                self.auto_verified = result
+
+        self.refresh_update_button()
+
+        from cookie_update_cache import automatic_install_allowed
+
+        if (
+            snapshot.status == "success"
+            and automatic_install_allowed(
+                self.settings,
+                verified=self.auto_verified == result,
+                current=current,
+                launcher_ready=(
+                    self.managed_launcher_path() is not None
+                ),
+                can_prompt=(
+                    show_popup
+                    and self.root.grab_current() is None
+                    and not reminder_active(
+                        self.settings, result["latest"]
+                    )
+                )
+            )
+        ):
+
+            self.start_managed_installation(
+                result, None
+            )
+
+            return
+
+        if (
+            current
+            and show_popup
+            and self.settings["show_update_popup"]
+            and not reminder_active(
+                self.settings, result["latest"]
+            )
+            and self.root.grab_current() is None
+        ):
+
+            if snapshot.status == "success":
+
+                self.show_update_dialog(result)
+
+            elif snapshot.status == "failed":
+
+                messagebox.showwarning(
+                    "Automatic Download",
+                    snapshot.error,
+                    parent=self.root
+                )
+
 
     def poll_update_results(self):
 
@@ -476,6 +692,14 @@ class CookieManager:
                         )
                     )
 
+                    if not manual:
+
+                        if self.start_automatic_download(
+                            self.available_update, show_popup
+                        ):
+
+                            show_popup = False
+
                     if (
                         show_popup
                         and self.root.grab_current() is None
@@ -495,6 +719,258 @@ class CookieManager:
             self.refresh_update_button()
 
         self.root.after(100, self.poll_update_results)
+
+    managed_installation_enabled = False
+
+    def managed_launcher_path(self):
+
+        if not self.managed_installation_enabled:
+            return None
+
+        base = (
+            Path(sys.executable).resolve().parent
+            if getattr(sys, "frozen", False)
+            else Path(__file__).resolve().parent
+        )
+
+        name = (
+            "CookieLauncher.exe"
+            if os.name == "nt"
+            else "CookieLauncher"
+        )
+
+        launcher = base / name
+
+        return launcher if launcher.is_file() else None
+
+    def request_manager_close(self):
+
+        if self.download_job is not None:
+
+            self.download_job.cancel()
+
+            if (
+                self.download_dialog is not None
+                and self.download_dialog.winfo_exists()
+            ):
+
+                self.download_dialog.lift()
+
+            return
+
+        self.update_cache.close()
+
+        self.root.destroy()
+
+    def start_managed_installation(self, result, window):
+
+        from cookie_managed import install_official_update
+
+        launcher = self.managed_launcher_path()
+
+        if (
+            launcher is None
+            or self.download_job is not None
+            or self.update_busy
+            or self.available_update != result
+            or result["installed"] != self.installed_version
+            or result.get("channel") != "stable"
+            or self.settings["release_channel"] != "stable"
+        ):
+
+            messagebox.showwarning(
+                "Cookie Manager",
+                "Installation is unavailable or update information changed.",
+                parent=window if window is not None else self.root
+            )
+
+            return
+
+        confirmed = messagebox.askyesno(
+            "Confirm Cookie Installation",
+            f"Install Cookie {result['latest']}?\n\n"
+            "Your existing executable will remain unchanged.\n"
+            "Cookie Manager will select the managed launcher "
+            "after successful installation.",
+            parent=window if window is not None else self.root
+        )
+
+        if not confirmed:
+            return
+
+        installed = result["installed"]
+        version = result["latest"]
+
+        def work(progress, cancelled):
+
+            return install_official_update(
+                installed,
+                version,
+                progress,
+                cancelled,
+                cache=self.update_cache
+            )
+
+        self.begin_download_job(
+            work,
+            window,
+            installation=(launcher, version)
+        )
+
+    def start_verified_download(self, result, window):
+
+        from cookie_update_dialog import show_progress_dialog
+
+        from cookie_update_preview import verify_download
+
+        if self.download_job is not None or self.update_busy:
+            return
+
+        if (
+            self.available_update != result
+            or result["installed"] != self.installed_version
+            or result.get("channel") != "stable"
+            or self.settings["release_channel"] != "stable"
+        ):
+
+            messagebox.showwarning(
+                "Cookie Manager",
+                "Update information changed. Check again.",
+                parent=window
+            )
+
+            return
+
+        installed = result["installed"]
+        version = result["latest"]
+
+        def work(progress, cancelled):
+
+            return verify_download(
+                installed,
+                version,
+                progress,
+                cancelled,
+                cache=self.update_cache
+            )
+
+        self.begin_download_job(work, window)
+
+    def begin_download_job(
+        self, work, window, installation=None
+    ):
+
+        from cookie_update_dialog import show_progress_dialog
+
+        if self.download_job is not None:
+            return
+
+        if window is not None:
+            window.destroy()
+
+        try:
+
+            dialog, job = show_progress_dialog(
+                self.root, work
+            )
+
+        except Exception as exc:
+
+            messagebox.showerror(
+                "Cookie Manager",
+                str(exc),
+                parent=self.root
+            )
+
+            return
+
+        self.download_job = job
+        self.download_dialog = dialog
+        self.installation_context = installation
+
+        self.refresh_update_button()
+
+        self.root.after(
+            100, self.poll_verified_download
+        )
+
+    def poll_verified_download(self):
+
+        job = self.download_job
+
+        if job is None:
+            return
+
+        dialog_open = (
+            self.download_dialog is not None
+            and self.download_dialog.winfo_exists()
+        )
+
+        if not job.wait(0) or dialog_open:
+
+            self.root.after(
+                100, self.poll_verified_download
+            )
+
+            return
+
+        installation = self.installation_context
+
+        self.download_job = None
+        self.download_dialog = None
+        self.installation_context = None
+
+        if (
+            installation is not None
+            and job.snapshot().status == "success"
+        ):
+
+            launcher, version = installation
+
+            state = job.result()
+
+            if (
+                not isinstance(state, dict)
+                or state.get("active") != version
+            ):
+
+                messagebox.showwarning(
+                    "Cookie Manager",
+                    "Unable to confirm the activated version.",
+                    parent=self.root
+                )
+
+            else:
+
+                updated = dict(
+                    self.settings,
+                    engine_path=str(launcher)
+                )
+
+                if self.persist_settings(updated):
+
+                    self.engine_path = launcher
+                    self.refresh_status()
+
+                    messagebox.showinfo(
+                        "Cookie Manager",
+                        f"Cookie {version} installed successfully.\n\n"
+                        "Use CookieLauncher in your chess applications.",
+                        parent=self.root
+                    )
+
+                else:
+
+                    messagebox.showwarning(
+                        "Cookie Manager",
+                        "Installation succeeded, but the engine "
+                        "selection could not be saved. "
+                        "Select CookieLauncher manually.",
+                        parent=self.root
+                    )
+
+        self.refresh_update_button()
+
 
     def show_update_dialog(self, result):
 
@@ -589,10 +1065,39 @@ class CookieManager:
 
         tk.Button(
             frame,
-            text="Download & Update",
+            text="Download & Verify",
+            command=lambda: self.start_verified_download(
+                result, window
+            ),
             bg=PRIMARY,
             fg=TEXT,
-            state="disabled",
+            state=(
+                "normal"
+                if self.download_job is None
+                and not self.update_busy
+                and result.get("channel") == "stable"
+                else "disabled"
+            ),
+            relief="flat",
+            pady=10
+        ).pack(fill="x", pady=(15, 5))
+
+        tk.Button(
+            frame,
+            text="Download & Update",
+            command=lambda: self.start_managed_installation(
+                result, window
+            ),
+            bg=PRIMARY,
+            fg=TEXT,
+            state=(
+                "normal"
+                if self.managed_launcher_path() is not None
+                and self.download_job is None
+                and not self.update_busy
+                and result.get("channel") == "stable"
+                else "disabled"
+            ),
             relief="flat",
             pady=10
         ).pack(fill="x", pady=(15, 5))
@@ -628,7 +1133,7 @@ class CookieManager:
 
         note = self.label(
             frame,
-            "Secure installation support is coming soon.",
+            "Installation requires a verified managed launcher.",
             10,
             color=MUTED
         )
