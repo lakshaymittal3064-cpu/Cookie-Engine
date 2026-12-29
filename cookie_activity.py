@@ -217,3 +217,48 @@ def update_activation(root):
         root,
         exclusive=True
     )
+
+
+def hold_managed_engine_session(version):
+
+    import atexit
+
+    from contextlib import ExitStack
+
+    from cookie_activation import read_state
+    from cookie_updater import detect_platform
+
+    raw_root = os.environ.get(
+        "COOKIE_MANAGED_INSTALLATION_ROOT"
+    )
+
+    if raw_root is None:
+        return
+
+    root = validate_installation(raw_root)
+
+    target, _ = detect_platform()
+
+    stack = ExitStack()
+
+    try:
+
+        stack.enter_context(engine_session(root))
+
+        state = read_state(root, target)
+
+        if state is None or state["active"] != version:
+
+            raise InstallationError(
+                "Managed engine version is no longer active."
+            )
+
+        # Keep the lock until interpreter shutdown,
+        # including the lifetime of non-daemon threads.
+        atexit.register(stack.close)
+
+    except BaseException:
+
+        stack.close()
+
+        raise

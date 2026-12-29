@@ -3,7 +3,7 @@
 import re
 
 ENGINE_NAME = "Cookie Engine"
-ENGINE_VERSION = "0.13.0"
+ENGINE_VERSION = "0.13.1"
 VERSION_TAG = f"v{ENGINE_VERSION}"
 RELEASE_CHANNEL = "stable"
 

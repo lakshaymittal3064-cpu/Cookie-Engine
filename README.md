@@ -4,7 +4,7 @@
 
 ![Language](https://img.shields.io/badge/Language-Python-blue)
 ![License](https://img.shields.io/badge/License-GPL--3.0--or--later-green)
-![Version](https://img.shields.io/badge/Version-v0.13.0-orange)
+![Version](https://img.shields.io/badge/Version-v0.13.1-orange)
 ![Status](https://img.shields.io/badge/Status-Active_Development-blue)
 
 ## About Cookie
@@ -72,6 +72,31 @@ Neural evaluation is experimental and has not yet demonstrated
 a reliable playing-strength improvement.
 
 ## Installation
+
+### Standalone executable
+
+Download the appropriate Cookie Engine package from
+the GitHub Releases page.
+
+Available platforms:
+
+- Windows x64
+- Linux x64
+- macOS Intel x64
+- macOS Apple Silicon ARM64
+
+Extract the package and add the Cookie executable
+to a UCI-compatible chess application such as Cute Chess.
+
+Python is not required for the packaged executable.
+
+Official engine packages include SHA256 checksums
+and an Ed25519-signed release manifest.
+
+Cookie Manager and automatic installation remain
+under development and are not part of this public release.
+
+### Installation from source
 
 Python and Git are required. Development has been tested
 on Windows with Python 3.14.

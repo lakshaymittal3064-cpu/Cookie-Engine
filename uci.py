@@ -156,4 +156,31 @@ def uci_loop():
 
 
 if __name__ == "__main__":
+
+    import os
+    import sys
+
+    if "COOKIE_MANAGED_INSTALLATION_ROOT" in os.environ:
+
+        from cookie_activity import (
+            hold_managed_engine_session
+        )
+
+        from cookie_installation import InstallationError
+        from cookie_version import VERSION_TAG
+
+        try:
+
+            hold_managed_engine_session(VERSION_TAG)
+
+        except (InstallationError, OSError) as exc:
+
+            print(
+                f"Cookie Engine: {exc}",
+                file=sys.stderr,
+                flush=True
+            )
+
+            raise SystemExit(1)
+
     uci_loop()
