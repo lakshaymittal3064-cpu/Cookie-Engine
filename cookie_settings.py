@@ -115,6 +115,35 @@ def load_settings(path=None):
     return normalize_settings(data)
 
 
+def _replace_settings_file(source, destination):
+
+    """Retry temporary Windows file-access errors."""
+
+    import time
+
+    retry_delays = (0.05, 0.1, 0.2, 0.4, 0.8)
+
+    for attempt in range(len(retry_delays) + 1):
+
+        try:
+
+            os.replace(source, destination)
+
+            return
+
+        except PermissionError as exc:
+
+            retryable = (
+                getattr(exc, "winerror", None)
+                in (5, 32, 33)
+            )
+
+            if not retryable or attempt == len(retry_delays):
+                raise
+
+            time.sleep(retry_delays[attempt])
+
+
 def save_settings(settings, path=None):
 
     path = Path(path) if path is not None else settings_path()
@@ -139,7 +168,7 @@ def save_settings(settings, path=None):
             handle.flush()
             os.fsync(handle.fileno())
 
-        os.replace(temporary, path)
+        _replace_settings_file(temporary, path)
 
     finally:
         if temporary is not None:

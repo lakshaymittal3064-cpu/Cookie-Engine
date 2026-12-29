@@ -41,14 +41,40 @@ jobs:
       - name: Display Python version
         run: python --version
 
-      - name: Install engine dependencies
-        run: python -m pip install -r requirements.txt
+      - name: Install engine and manager dependencies
+        run: python -m pip install -r requirements-manager.txt
 
       - name: Verify dependencies
         run: python -m pip check
 
-      - name: Run version management tests
-        run: python -m unittest test_cookie_version test_cookie_settings test_cookie_updater test_cookie_reminders -v
+      - name: Run manager and secure updater tests
+        run: >
+          python -m unittest
+          test_cookie_version
+          test_cookie_settings
+          test_cookie_settings_retry
+          test_cookie_updater
+          test_cookie_reminders
+          test_cookie_signatures
+          test_cookie_manifest
+          test_build_release_manifest
+          test_cookie_downloader
+          test_cookie_extractor
+          test_cookie_installation
+          test_cookie_activity
+          test_cookie_activation
+          test_cookie_installer
+          test_cookie_engine_validation
+          test_cookie_launcher
+          test_cookie_authentication
+          test_cookie_managed
+          test_cookie_update_job
+          test_cookie_update_preview
+          test_cookie_bootstrap
+          -v
+
+      - name: Verify trusted release public key
+        run: python -c "from cookie_trusted_keys import TRUSTED_RELEASE_PUBLIC_KEY as key; assert len(key) == 32; print('TRUSTED PUBLIC KEY VALID')"
 
       - name: Check Python syntax
         run: python -m compileall -q .
