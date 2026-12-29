@@ -33,3 +33,12 @@ env/
 *.zip
 .DS_Store
 Thumbs.db
+
+# Local executable builds
+/build/
+/dist/
+*.exe
+*.spec
+*.tar.gz
+*.pfx
+*.p12
