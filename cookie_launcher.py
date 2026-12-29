@@ -2,6 +2,9 @@
 
 import tempfile
 import subprocess
+import os
+
+from pathlib import Path
 
 from cookie_installation import (
     InstallationError,
@@ -33,6 +36,12 @@ def run_engine(engine):
             result = subprocess.run(
                 [str(engine)],
                 cwd=directory,
+                env=dict(
+                    os.environ,
+                    COOKIE_MANAGED_INSTALLATION_ROOT=str(
+                        Path(engine).resolve().parents[2]
+                    )
+                ),
                 check=False
             )
 
