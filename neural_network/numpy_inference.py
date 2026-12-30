@@ -2,8 +2,8 @@
 import chess
 import numpy as np
 
-from neural_network.board_encoder import (
-    encode_board
+from neural_network.fast_board_encoder import (
+    encode_board_numpy
 )
 
 from neural_network.inference import (
@@ -325,7 +325,7 @@ class NumpyEvaluator:
 
     def evaluate(self, board: chess.Board):
 
-        encoded = encode_board(board).numpy()
+        encoded = encode_board_numpy(board)
 
         return self.predict_encoded(
             encoded
@@ -336,7 +336,7 @@ class NumpyEvaluator:
 
         positions = [
 
-            encode_board(board).numpy()
+            encode_board_numpy(board)
 
             for board in boards
 
