@@ -1,6 +1,6 @@
 
 import chess
-from evaluation import evaluate_position
+from search_evaluation import evaluate_position
 from move_ordering import order_moves
 from search_timer import check_time
 from search_stats import record_node

@@ -2,7 +2,7 @@ from search_stats import record_node, record_tt_hit
 from quiescence import quiescence
 from move_ordering import order_moves
 import chess
-from evaluation import evaluate_position
+from search_evaluation import evaluate_position
 from search_timer import check_time
 from killer_moves import killer_moves
 from killer_moves import (
