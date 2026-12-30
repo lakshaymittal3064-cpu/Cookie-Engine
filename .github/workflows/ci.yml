@@ -82,6 +82,7 @@ jobs:
           test_search_evaluation
           test_neural_uci_options
           test_neural_uci_protocol
+          test_game2_regression
           -v
 
       - name: Verify trusted release public key
@@ -139,6 +140,9 @@ jobs:
           python --version
           python -c "import torch, numpy; print('PyTorch:', torch.__version__); print('NumPy:', numpy.__version__); print('CUDA:', torch.cuda.is_available()); assert torch.version.cuda is None"
           python -m pip freeze
+
+      - name: Run optimized board encoder regression tests
+        run: python -m unittest test_fast_board_encoder -v
 
       - name: Run neural correctness tests
         shell: bash
