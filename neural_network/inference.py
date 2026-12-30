@@ -38,7 +38,7 @@ DEFAULT_MANIFEST_PATH = (
     / "model_manifest.json"
 )
 
-from cookie_paths import MODELS_ROOT
+from cookie_model_paths import MODELS_ROOT
 
 DEFAULT_MODEL_PATH = (
     MODELS_ROOT

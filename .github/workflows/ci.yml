@@ -73,6 +73,17 @@ jobs:
           test_cookie_bootstrap
           -v
 
+      - name: Run neural evaluation integration tests
+        run: >
+          python -m unittest
+          test_neural_calibration
+          test_hybrid_evaluation
+          test_neural_evaluation_cache
+          test_search_evaluation
+          test_neural_uci_options
+          test_neural_uci_protocol
+          -v
+
       - name: Verify trusted release public key
         run: python -c "from cookie_trusted_keys import TRUSTED_RELEASE_PUBLIC_KEY as key; assert len(key) == 32; print('TRUSTED PUBLIC KEY VALID')"
 
